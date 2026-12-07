@@ -42,3 +42,6 @@ next-env.d.ts
 
 # keep the env template
 !.env.example
+
+# 외부 impeccable 스킬은 커밋하지 않음
+.claude/skills/impeccable/
