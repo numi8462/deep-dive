@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+/* 색·글꼴·간격은 이 파일의 토큰으로만 지정한다 (CLAUDE.md 7-4). 값은 초안. */
+:root {
+  --sea-surface: oklch(0.62 0.1 210);
+  --sea-middle: oklch(0.35 0.08 240);
+  --sea-deep: oklch(0.13 0.04 265);
+  --ink: oklch(0.97 0.01 220);
+}
+
+@theme inline {
+  --color-sea-surface: var(--sea-surface);
+  --color-sea-middle: var(--sea-middle);
+  --color-sea-deep: var(--sea-deep);
+  --color-ink: var(--ink);
+  --font-sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+}
+
+body {
+  background: var(--sea-deep);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
