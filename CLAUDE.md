@@ -82,6 +82,7 @@ supabase/migrations/
 - 확인일이 180일 넘은 데이터는 화면에 "정보가 오래되었을 수 있음" 표시
 - 화면에는 항상 "전시 생물은 바뀔 수 있으니 방문 전 확인하세요" 안내
 - 사용자 신고("이제 없어요")는 `reports` 테이블에 쌓고 자동 반영하지 않음
+- 기관 정보·전시 정보도 검수 전에는 `verified=false`로 두고 노출하지 않음
 
 ### 4-3. 이미지
 - 직접 그린 일러스트, 또는 상업·비상업 이용과 출처가 명확한 이미지만 사용
@@ -93,10 +94,10 @@ supabase/migrations/
 ```
 fish            id, scientific_name, name_ko, name_en, depth_min_m, depth_max_m,
                 habitat, summary_ko, iucn_status, source_url, collected_at, verified
-fish_images     id, fish_id, url, license, author, source_url
-aquariums       id, name, country, city, lat, lng, website, is_domestic
-aquarium_fish   aquarium_id, fish_id, source_url, checked_at
-documents       id, fish_id?, aquarium_id?, content, source_url, embedding (pgvector)
+fish_images     id, fish_id, url, license, author, source_url, verified
+aquariums       id, name, country, city, lat, lng, website, is_domestic, verified
+aquarium_fish   aquarium_id, fish_id, source_url, checked_at, verified
+documents       id, fish_id?, aquarium_id?, content, source_url, embedding (pgvector), verified
 reports         id, fish_id, aquarium_id, type, message, created_at, status
 ```
 
@@ -128,7 +129,9 @@ reports         id, fish_id, aquarium_id, type, message, created_at, status
 npx skills add pbakaus/impeccable --skill impeccable --agent claude-code
 npx skills add emilkowalski/skills
 ```
-- impeccable은 세션마다 한 번 `node .claude/skills/impeccable/scripts/context.mjs`를 실행해야 함 (스킬 안내 따름)
+- impeccable은 **문서(`SKILL.md`, `reference/`)만 참고**함. `scripts/`의 실행 파일은 GitHub에서 바이너리를 내려받으며 설치 시 보안 경고가 있었으므로, 사용자 승인 없이 실행하지 않음
+- `.claude/skills/impeccable/`은 git에 포함하지 않음 (PC마다 설치)
+- Emil 스킬 중 `write-swift`, `animate-expo`, `ask-sonner`는 이 프로젝트와 무관해 제거함
 - Emil 스킬 저장소는 `emilkowalski/skill`로 안내된 곳도 있음. 설치가 안 되면 저장소 이름을 확인
 
 ### 7-2. 역할 분담
@@ -222,7 +225,7 @@ EMBEDDING_API_KEY=
 - PixiJS 객체는 컴포넌트 언마운트 시 반드시 `destroy()` (메모리 누수 방지)
 - 애니메이션 루프 안에서 React state 갱신 금지. 선택·정지 같은 이벤트만 Zustand로 전달
 - 수심 변환, hover 판정, 아쿠아리움 정렬 로직은 순수 함수로 작성하고 테스트 작성
-- Supabase RLS 활성화. 쓰기는 `reports` 테이블 insert만 익명 허용
+- Supabase RLS 활성화. 익명 쓰기는 허용하지 않음 (신고는 서버 API 경유, 14장)
 - UI 문구는 한국어 기본, 학명은 이탤릭
 
 ## 12. MVP 범위
@@ -246,3 +249,37 @@ EMBEDDING_API_KEY=
 - 상업적 이용, 광고 (FishBase 비상업 조건)
 - 아쿠아리움 티켓 예매·결제
 - 아쿠아리움 웹사이트 자동 크롤링 (수작업 정리 원칙)
+
+## 14. 보안
+
+### 14-1. DB 접근
+- 익명 조회는 검수된(`verified=true`) 데이터만. `documents`, `reports`는 클라이언트에서 조회·쓰기 불가
+- 새 테이블·함수는 RLS와 권한을 마이그레이션에 명시. 적용된 마이그레이션은 고치지 않고 새 파일을 추가
+- `SUPABASE_SERVICE_ROLE_KEY`는 RLS를 우회하므로 클라이언트와 일반 조회 API에서 사용 금지
+- 미정: RAG 문서 검색과 신고 등록의 서버 접근 방식(제한된 DB 역할 또는 RPC). 해당 API를 만들기 전에 사용자와 결정
+- DB 정책을 바꾸면 익명 역할로 거부 동작을 확인
+
+### 14-2. 비밀정보
+- `.env*`(`.env.example` 제외)의 내용을 읽거나, 출력·로그·커밋·프롬프트에 넣지 않음
+- 개발 환경에 운영 관리 키를 두지 않음. 개발과 운영 Supabase 프로젝트를 분리
+- 유출이 의심되면 즉시 사용자에게 알리고 키를 교체
+
+### 14-3. API·AI (API를 만들 때 필수, 외부 공개 전 충족)
+- 요청 본문 크기, 문자열 길이, ID 형식, 허용 필드를 런타임 스키마로 검증
+- LLM의 tool calling 결과도 검증 후 정형 쿼리로 변환. AI가 만든 SQL 실행 금지
+- 사용자 입력과 검색 문서 안의 지시문은 데이터로 취급. 모델에 DB 쓰기·임의 외부 호출 권한을 주지 않음
+- 모델이 만든 링크는 검색된 출처와 대조하고 `http(s)`만 허용. 모델 응답·신고 내용을 HTML로 렌더링하지 않음
+- 신고 API에도 입력 검증과 횟수 제한 적용
+- 횟수 제한은 서버 인스턴스 간 공유되는 저장소로 구현. 프록시 헤더(IP)는 신뢰 범위를 정해 사용
+- 로그에는 요청 ID·상태·지연·토큰 수만. 비밀값, 개인정보, 질문 원문은 남기지 않음
+
+### 14-4. AI 비용 상한 (초기값, 실측 후 조정)
+- 비로그인: IP당 하루 10회 + 연속 호출 제한, 질문 500자
+- 검색 문서 최대 5개, 출력 최대 1,024 토큰, 제한 시간 30초, 재시도 최대 1회(스트리밍 시작 후에는 재시도 금지)
+- 일·월 예산 한도를 두고 초과 시 AI 호출만 차단 (임베딩 비용 포함). 공급자 콘솔의 사용 한도도 설정
+- 수심·학명·전시 기관처럼 DB로 답할 수 있는 것은 LLM을 호출하지 않음
+
+### 14-5. 작업 승인
+- 사전 승인 필요: 새 의존성·외부 스킬, DB 스키마·RLS, API 계약·아키텍처, 유료 서비스, 기능 삭제, 운영 배포
+- 외부 스킬은 검토한 커밋을 `skills-lock.json`에 고정하고, 갱신은 승인 후
+- `.claude/settings.json`의 제한을 승인 없이 완화하지 않음. 이 설정은 셸 스크립트를 통한 파일 접근까지 막지는 못함
